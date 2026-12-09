@@ -5,6 +5,13 @@ import { processLead } from "@/lib/engine";
 import { buildCrmPayload, sendToCrm } from "@/lib/crm";
 import { sendCapiLead } from "@/lib/metaCapi";
 import type { CalculatorInput } from "@/types/calculator";
+import {
+  isValidVerificationToken,
+  isVerificationEnabled,
+  normalizePhone,
+} from "@/lib/phoneVerification";
+
+export const runtime = "nodejs";
 
 export async function POST(request: Request) {
   let body: unknown;
@@ -30,6 +37,27 @@ export async function POST(request: Request) {
   }
 
   const input = parsed.data as CalculatorInput;
+
+  // Numéro normalisé (+1XXXXXXXXXX) — refuse les faux numéros évidents.
+  const phoneE164 = normalizePhone(input.phone);
+  if (!phoneE164) {
+    return NextResponse.json(
+      { success: false, error: "Ce numéro ne semble pas valide. Entre un numéro à 10 chiffres." },
+      { status: 422 }
+    );
+  }
+  input.phone = phoneE164;
+
+  // Vérification SMS obligatoire dès que Twilio est configuré.
+  const verificationRequired = isVerificationEnabled();
+  const verificationToken = (body as { verificationToken?: unknown }).verificationToken;
+  if (verificationRequired && !isValidVerificationToken(verificationToken, phoneE164)) {
+    return NextResponse.json(
+      { success: false, error: "Confirme ton numéro avec le code reçu par texto.", needsVerification: true },
+      { status: 403 }
+    );
+  }
+
   const leadId = randomUUID();
 
   try {
@@ -38,6 +66,7 @@ export async function POST(request: Request) {
     // Tous les niveaux (A à D) sont envoyés au CRM — même un dossier non
     // qualifié (D) entre dans une séquence de nurture plutôt qu'un appel.
     const crmPayload = buildCrmPayload(input, result);
+    if (verificationRequired) crmPayload.tags.push("Téléphone vérifié");
     const meta = ((body as { meta?: Record<string, unknown> }).meta ?? {}) as {
       fbp?: string;
       fbc?: string;
