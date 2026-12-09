@@ -677,9 +677,6 @@ function ContactStep({
           value={answers.phone ?? ""}
           onChange={(v) => update({ phone: v })}
         />
-        <p className="-mt-1 text-[11px] text-slate-500">
-          Tu recevras un code par texto pour confirmer ton numéro.
-        </p>
         <Field
           label="Courriel"
           type="email"
